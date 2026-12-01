@@ -1,5 +1,5 @@
 /* ============================================================
-   交互层：渲染、固定的那一半、案例路由、放大、入场。
+   交互层：渲染、案例路由、放大、入场。
    没有框架，也没有构建步骤。
    ============================================================ */
 (function () {
@@ -27,11 +27,14 @@
     if (!/resume/.test(a.getAttribute('href') || '')) return;
     a.setAttribute('href', S.resume);
     const small = a.querySelector('small');
-    if (small) small.textContent = 'PDF · ' + S.resumeSize;
+    if (small && a.classList.contains('link-u--lead')) {
+      small.textContent = 'PDF · ' + S.resumeSize;
+    }
   });
 
-  // 作品账本
-  const ledger = $('#ledger');
+  // 两本账本：服装设计作品 / AI 产品
+  const ledgers = { fashion: $('#ledger-fashion'), product: $('#ledger-products') };
+  const groupOf = (p) => (p.group === 'fashion' ? 'fashion' : 'product');
   const byId = {};
   S.projects.forEach((p, i) => { byId[p.id] = { p, i }; });
 
@@ -42,71 +45,44 @@
     btn.type = 'button';
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.innerHTML =
+      '<span class="ledger__year">' + (p.chapter || p.year) + '</span>' +
       '<span class="ledger__name">' + p.title + '</span>' +
-      '<span class="ledger__year">' + p.year + '</span>' +
       '<span class="ledger__lead">' + p.lead + '</span>' +
-      '<img class="ledger__thumb" src="' + p.stage + '" alt="' + p.title + ' 界面" loading="' + (idx < 3 ? 'eager' : 'lazy') + '" decoding="async" width="1600" height="1000">';
+      '<span class="ledger__plate"><img class="ledger__thumb" src="' + p.stage + '" alt="' + p.title + ' 界面" loading="' + (idx < 3 ? 'eager' : 'lazy') + '" decoding="async" width="1200" height="750"></span>';
     btn.addEventListener('click', () => { location.hash = '#/work/' + p.id; });
-    btn.addEventListener('focus', () => focusRow(li));
-    btn.addEventListener('blur', () => li.classList.remove('is-focus'));
     li.appendChild(btn);
-    li.addEventListener('mouseenter', () => focusRow(li));
-    ledger.appendChild(li);
+    (ledgers[groupOf(p)] || ledgers.product || ledgers.fashion).appendChild(li);
   });
 
-  function focusRow(li) {
-    $$('.ledger__row').forEach((r) => r.classList.remove('is-focus'));
-    li.classList.add('is-focus');
-    ledger.classList.add('is-hovering');
-    const p = byId[li.dataset.id].p;
-    setStage('p:' + p.id, p.title + ' · ' + p.subtitle);
-  }
-  ledger.addEventListener('mouseleave', () => {
-    ledger.classList.remove('is-hovering');
-    $$('.ledger__row').forEach((r) => r.classList.remove('is-focus'));
-    syncStageToScroll();
-  });
-
-  // 筛选
+  // 筛选（只在「AI 产品」那本账本存在时生效）
   const filters = $('#filters');
-  const cats = ['全部'].concat(Array.from(new Set(S.projects.map((p) => p.category))));
-  cats.forEach((c, i) => {
-    const b = el('button', null, c);
-    b.type = 'button';
-    b.setAttribute('aria-pressed', i === 0 ? 'true' : 'false');
-    b.addEventListener('click', () => applyFilter(c, b));
-    filters.appendChild(b);
-  });
-
-  function applyFilter(cat, activeBtn) {
-    $$('button', filters).forEach((b) => b.setAttribute('aria-pressed', String(b === activeBtn)));
-    const rows = $$('.ledger__row', ledger);
-    let shown = 0;
-    rows.forEach((r) => {
-      const p = byId[r.dataset.id].p;
-      const hit = cat === '全部' || p.category === cat;
-      if (hit) shown++;
-      if (hit) {
-        r.hidden = false;
-        r.classList.add('is-in');
-        r.animate(
-          [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
-          { duration: reduced() ? 1 : 320, easing: 'cubic-bezier(.22,1,.36,1)' }
-        );
-      } else {
-        r.hidden = true;
-      }
+  if (filters && ledgers.product) {
+    const products = S.projects.filter((p) => groupOf(p) === 'product');
+    const cats = ['全部'].concat(Array.from(new Set(products.map((p) => p.category))));
+    const applyFilter = (cat, activeBtn) => {
+      $$('button', filters).forEach((b) => b.setAttribute('aria-pressed', String(b === activeBtn)));
+      $$('.ledger__row', ledgers.product).forEach((r) => {
+        const p = byId[r.dataset.id].p;
+        const hit = cat === '全部' || p.category === cat;
+        r.hidden = !hit;
+        if (hit) r.classList.add('is-in');
+      });
+    };
+    cats.forEach((c, i) => {
+      const b = el('button', null, c);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', i === 0 ? 'true' : 'false');
+      b.addEventListener('click', () => applyFilter(c, b));
+      filters.appendChild(b);
     });
-    $('#ledger-empty').hidden = shown > 0;
   }
-  $('#ledger-reset').addEventListener('click', () => applyFilter('全部', $('button', filters)));
 
   // 能力表
   const sheet = $('#skills-sheet');
   $('#skills-title').textContent = S.skills.title;
   $('#skills-note').textContent = S.skills.note;
   S.skills.groups.forEach((g) => {
-    const box = el('div', 'sheet__group');
+    const box = el('div', 'sheet__group rv');
     box.appendChild(el('h3', null, g.name));
     g.items.forEach((it) => {
       const row = el('div', 'sheet__item');
@@ -121,12 +97,10 @@
   S.experience.forEach((e) => {
     const li = el('li', 'ledger__row rv');
     li.innerHTML =
-      '<div>' +
-        '<div class="ledger__name">' + e.org + '</div>' +
-      '</div>' +
-      '<div class="ledger__year">' + e.period + '</div>' +
-      '<div class="ledger__meta">' + e.role + '</div>' +
-      '<div class="ledger__note">' + e.note + '</div>';
+      '<p class="ledger__year">' + e.period + '</p>' +
+      '<p class="ledger__name">' + e.org + '</p>' +
+      '<p class="ledger__meta">' + e.role + '</p>' +
+      '<p class="ledger__note">' + [e.note, e.note2, e.note3].filter(Boolean).join('<br>') + '</p>';
     exp.appendChild(li);
   });
 
@@ -137,7 +111,7 @@
     { label: '写信', value: S.email, href: 'mailto:' + S.email },
     { label: '电话', value: S.phone, href: 'tel:' + S.phone },
     { label: '现居', value: S.city },
-    { label: '看机会', value: '服饰行业的 AI 产品岗' },
+    { label: '看机会', value: S.openTo || '服装设计师' },
   ];
   contactItems.forEach((it) => {
     const li = el('li');
@@ -147,12 +121,6 @@
       const a = el('a', null, inner);
       a.href = it.href;
       li.appendChild(a);
-    } else if (it.copy) {
-      const b = el('button', 'rowpad', inner);
-      b.type = 'button';
-      b.style.width = '100%';
-      b.addEventListener('click', () => copy(it.value));
-      li.appendChild(b);
     } else {
       li.appendChild(el('div', 'rowpad', inner));
     }
@@ -162,190 +130,6 @@
   // 素材署名
   const cl = $('#credits-list');
   S.credits.forEach((c) => cl.appendChild(el('li', null, c)));
-
-  /* ---------------- 固定的那一半 ---------------- */
-
-  const stage = $('#stage');
-  const frame = $('.stage__frame', stage);
-  const cap = $('#stage-cap');
-  const video = $('#stage-video');
-  const backdrop = $('#stage-backdrop');
-  const stageCache = {};
-  let currentKey = 'hero';
-  let stageTimer = null;
-  let stageVideoTimer = 0;
-
-  const stageMap = {
-    hero: { src: 'assets/img/man-at-night.jpg', cap: S.name + ' · ' + S.city },
-    about: { src: 'assets/img/man-in-fog.jpg', cap: '关于 · 怎么走到 AI 产品' },
-    skills: { src: 'assets/img/skills-map.png', cap: '能力 · 三组能做的事' },
-    experience: { src: 'assets/img/snow-field.jpg', cap: '经历 · 2023 至今' },
-    video: { video: true, cap: '入夜 · 十一点之后的江面' },
-  };
-
-  function preload(key) {
-    const cfg = stageMap[key];
-    if (!cfg || !cfg.src || stageCache[key]) return stageCache[key];
-    const img = el('img', 'stage__img' + (key.indexOf('p:') === 0 ? ' stage__img--print' : ''));
-    img.alt = '';
-    img.width = 1400; img.height = 1000;
-    img.addEventListener('load', () => {
-      if (currentKey === key) activate(img);
-    });
-    img.src = cfg.src;
-    frame.insertBefore(img, video);
-    stageCache[key] = img;
-    return img;
-  }
-
-  function activate(node) {
-    $$('.stage__img, .stage__video', frame).forEach((n) => {
-      if (n !== node) n.classList.remove('is-on');
-    });
-    node.classList.add('is-on');
-  }
-
-  // 项目视频用完之后，把展示位还给「江面」那条默认视频
-  function resetStageVideo() {
-    video.classList.remove('stage__video--contain');
-    if (backdrop) backdrop.classList.remove('is-on');
-    video.pause();
-    if (!video.dataset.src) return;
-    delete video.dataset.src;
-    video.setAttribute('poster', 'assets/video/waves-poster.jpg');
-    video.src = 'assets/video/waves.webm';
-    video.load();
-  }
-
-  function setStage(key, capText) {
-    if (!stage || key === currentKey) return;
-    currentKey = key;
-
-    // 文案先淡出，再换
-    cap.classList.add('is-swap');
-    clearTimeout(stageTimer);
-    stageTimer = setTimeout(() => {
-      cap.textContent = capText || (stageMap[key] && stageMap[key].cap) || '';
-      cap.classList.remove('is-swap');
-    }, 260);
-
-    const isProject = key.indexOf('p:') === 0;
-    stage.classList.toggle('is-print', isProject);
-    if (isProject) {
-      const rec = byId[key.slice(2)];
-      const p = rec && rec.p;
-      if (!p) return;
-      $('#stage-label-title').textContent = p.title;
-      $('#stage-label-meta').textContent = p.kind + ' · ' + p.year;
-    }
-
-    if (key === 'video') {
-      preload('skills');
-      resetStageVideo();
-      activate(video);
-      if (!reduced()) { video.play().catch(() => {}); }
-      return;
-    }
-    const cfg = stageMap[key];
-    // 项目自带的展示视频（竖屏成片，整幅显示）
-    // 窄屏不做视频：手机上只显示封面图，避免解码卡顿与流量
-    if (cfg && cfg.video && !window.matchMedia('(max-width: 900px)').matches) {
-      const v = cfg.video;
-      try {
-        if (video.dataset.src !== v.src) {
-          video.dataset.src = v.src;
-          video.setAttribute('poster', v.poster || '');
-          video.setAttribute('preload', 'metadata');
-          video.src = v.src;
-          video.load();
-        }
-        video.classList.add('stage__video--contain');
-        // 竖屏成片两侧留白太多：用同一张封面做一层模糊背景铺满
-        backdrop.style.backgroundImage = "url('" + (v.poster || '') + "')";
-        backdrop.classList.add('is-on');
-        activate(video);
-        if (!reduced()) { video.play().catch(() => {}); }
-        // 看门狗：2.5 秒还没换到目标视频，就退回封面图，避免卡在上一件作品
-        clearTimeout(stageVideoTimer);
-        stageVideoTimer = setTimeout(() => {
-          const cur = (video.currentSrc || '').split('/').pop();
-          const want = v.src.split('/').pop();
-          if (cur !== want || video.readyState < 2) {
-            activate(preload(key));
-            backdrop.classList.remove('is-on');
-          }
-        }, 2500);
-        return;
-      } catch (err) {
-        // 视频出问题就退回静态图，不能停在旧画面
-      }
-    }
-    clearTimeout(stageVideoTimer);
-    resetStageVideo();
-    if (!cfg) return;
-    const img = preload(key);
-    if (img && img.complete && img.naturalWidth) activate(img);
-  }
-
-  /* 滚动时：哪个节在视口里，就让它决定画面 */
-  const stageSections = $$('[data-stage]');
-  function syncStageToScroll() {
-    if (detailOpen()) return;
-    const mid = window.innerHeight * 0.46;
-    let active = null;
-    stageSections.forEach((sec) => {
-      if (sec.getBoundingClientRect().top < mid) active = sec;
-    });
-    if (!active) { setStage('hero'); return; }
-
-    if (active.dataset.stage === 'project') {
-      // 账本里哪一行离视口中线最近，画面就是哪一件
-      const rows = $$('.ledger__row', active);
-      let best = rows[0], bestD = Infinity;
-      rows.forEach((row) => {
-        const r = row.getBoundingClientRect();
-        const d = Math.abs((r.top + r.bottom) / 2 - mid);
-        if (d < bestD) { bestD = d; best = row; }
-      });
-      const p = best && byId[best.dataset.id] ? byId[best.dataset.id].p : S.projects[0];
-      setStage('p:' + p.id);
-      return;
-    }
-    setStage(active.dataset.stage);
-  }
-  // 每个项目一张图，注册进 stageMap
-  S.projects.forEach((p) => {
-    stageMap['p:' + p.id] = { src: p.stage, cap: p.title + ' · ' + p.subtitle, video: p.stageVideo || null };
-  });
-
-  /* 窄屏没有 hover：让滚动本身去聚焦视口中心那一件 */
-  const narrow = window.matchMedia('(max-width: 900px)');
-  const workSec = $('#work');
-  function focusRowByScroll() {
-    if (!narrow.matches || !workSec) {
-      if (ledger.classList.contains('is-scrollfocus')) {
-        ledger.classList.remove('is-scrollfocus');
-        $$('.ledger__row', ledger).forEach((r) => r.classList.remove('is-focus'));
-      }
-      return;
-    }
-    const mid = window.innerHeight * 0.52;
-    const rows = $$('.ledger__row', ledger).filter((r) => !r.hidden);
-    let best = null;
-    let bestD = Infinity;
-    rows.forEach((row) => {
-      const b = row.getBoundingClientRect();
-      if (b.bottom < 0 || b.top > window.innerHeight) return;
-      const d = Math.abs((b.top + b.bottom) / 2 - mid);
-      if (d < bestD) { bestD = d; best = row; }
-    });
-    ledger.classList.add('is-scrollfocus');
-    rows.forEach((r) => r.classList.toggle('is-focus', r === best));
-    if (best) {
-      const p = byId[best.dataset.id] && byId[best.dataset.id].p;
-      if (p) setStage('p:' + p.id, p.title + ' · ' + p.subtitle);
-    }
-  }
 
   /* ---------------- 入场 ---------------- */
 
@@ -366,6 +150,10 @@
     io && io.unobserve(node);
   }
   function watch(node) {
+    if (!node || node.classList.contains('rv')) {
+      if (node) pending.add(node);
+      return;
+    }
     node.classList.add('rv');
     pending.add(node);
     io && io.observe(node);
@@ -380,25 +168,21 @@
     });
   }
 
-  revealAll();
-  function revealAll() {
-    // 已经有 .rv 的（账本行、关于段落）也要进观察队列
+  function watchAll() {
     $$('.rv').forEach((n) => { pending.add(n); io && io.observe(n); });
-    $$('main > section').forEach((sec) => {
-      $$('.sec-title, .work__head, .filters, .skills__note, .sheet, .contact__lead, .rows li, .contact__foot, .prose p', sec)
-        .forEach((k, i) => {
-          if (k.classList.contains('rv')) return;
-          watch(k);
-          k.style.transitionDelay = Math.min(i, 6) * 60 + 'ms';
-        });
-    });
+    $$('.kicker, .sec-title, .hero__title, .hero__lead, .hero__acts, .hero__meta, .hero__plate, .plate--close, .sheet__group, .skills__note, .contact__lead, .rows li, .contact__foot, .band__top')
+      .forEach(watch);
+    if (!io) pending.forEach(reveal);
     sweep();
   }
+  watchAll();
 
   /* ---------------- 导航状态 ---------------- */
 
   const navLinks = $$('[data-nav]');
-  const navSections = navLinks.map((a) => ({ a, sec: document.querySelector(a.getAttribute('href')) })).filter((x) => x.sec);
+  const navSections = navLinks
+    .map((a) => ({ a, sec: document.querySelector(a.getAttribute('href')) }))
+    .filter((x) => x.sec);
   if ('IntersectionObserver' in window) {
     const navIO = new IntersectionObserver((entries) => {
       entries.forEach((en) => {
@@ -438,10 +222,24 @@
       '<div><dt>分类</dt><dd>' + p.category + '</dd></div>' +
       '</dl>';
 
+    if (!p.hideCover) out += '<figure class="detail__cover">' +
+      '<img src="' + (p.cover || p.stage) + '" alt="' + p.title + ' 界面" loading="eager" decoding="async" width="1600" height="1000" data-zoom="' + p.title + ' · ' + p.subtitle + '">' +
+      '<figcaption>' + p.title + ' · ' + p.subtitle + '</figcaption>' +
+      '</figure>';
+
     p.body.forEach((b) => {
       if (b.t === 'h') out += '<h3>' + b.v + '</h3>';
       else if (b.t === 'p') out += '<p>' + b.v + '</p>';
       else if (b.t === 'q') out += '<blockquote>' + b.v + '</blockquote>';
+      else if (b.t === 'pages') {
+        out += '<div class="pages">' + b.v.map((src, i) =>
+          '<img src="' + src + '" alt="作品集第 ' + (i + 1) + ' 页" loading="lazy" decoding="async" width="1280" height="721" data-zoom="作品集 · 第 ' + (i + 1) + ' 页">').join('') + '</div>';
+      }
+      else if (b.t === 'palette') {
+        out += '<ul class="palette">' + b.v.map((c) =>
+          '<li><span class="palette__chip" style="background:' + c.hex + '"></span>' +
+          '<b>' + c.name + '</b><em>' + c.hex + '</em></li>').join('') + '</ul>';
+      }
       else if (b.t === 'fig') {
         const crop = b.crop ? ' crop crop--' + b.crop : '';
         out += '<figure class="' + crop.trim() + '">' +
@@ -450,13 +248,13 @@
           '</figure>';
       } else if (b.t === 'video') {
         const vtype = /\.mp4$/i.test(b.src) ? 'video/mp4' : 'video/webm';
-        out += '<figure><video class="' + (b.portrait ? 'is-portrait' : '') + '" controls preload="none" playsinline poster="' + b.still + '"><source src="' + b.src + '" type="' + vtype + '"></video>' +
+        out += '<figure><video class="' + (b.portrait ? 'is-portrait' : '') + '" controls preload="metadata" playsinline poster="' + b.still + '"><source src="' + b.src + '" type="' + vtype + '"></video>' +
           (b.cap ? '<figcaption>' + b.cap + '</figcaption>' : '') + '</figure>';
       }
     });
 
     if (p.video) {
-      out += '<figure><video controls preload="none" playsinline poster="' + p.video.poster + '">' +
+      out += '<figure><video controls preload="metadata" playsinline poster="' + p.video.poster + '">' +
         '<source src="' + p.video.src + '" type="video/webm"></video>' +
         (p.video.cap ? '<figcaption>' + p.video.cap + '</figcaption>' : '') + '</figure>';
     }
@@ -474,9 +272,12 @@
     return out;
   }
 
-  function renderNav(p, idx) {
-    const prev = S.projects[(idx - 1 + S.projects.length) % S.projects.length];
-    const next = S.projects[(idx + 1) % S.projects.length];
+  function renderNav(p) {
+    const siblings = S.projects.filter((x) => groupOf(x) === groupOf(p));
+    if (siblings.length < 2) { detailNav.innerHTML = ''; return; }
+    const at = siblings.findIndex((x) => x.id === p.id);
+    const prev = siblings[(at - 1 + siblings.length) % siblings.length];
+    const next = siblings[(at + 1) % siblings.length];
     detailNav.innerHTML =
       '<a href="#/work/' + prev.id + '" data-prev><small>上一件</small><b>' + prev.title + '</b></a>' +
       '<a href="#/work/' + next.id + '" data-next><small>下一件</small><b>' + next.title + '</b></a>';
@@ -493,8 +294,9 @@
       requestAnimationFrame(() => detail.classList.add('is-open'));
     }
     detail.scrollTop = 0;
+    detailBody.className = 'detail__article' + (p.wide ? ' is-wide' : '');
     detailBody.innerHTML = projectHTML(p);
-    renderNav(p, i);
+    renderNav(p);
     detailPos.textContent = p.category + ' · ' + p.year;
     document.title = p.title + ' · ' + p.subtitle + ' — ' + S.name;
     openId = id;
@@ -514,7 +316,7 @@
       if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
     };
     if (instant || reduced()) done();
-    else { clearTimeout(closeTimer); closeTimer = setTimeout(done, 400); }
+    else { clearTimeout(closeTimer); closeTimer = setTimeout(done, 360); }
   }
 
   $('#detail-back').addEventListener('click', () => { location.hash = '#work'; });
@@ -542,7 +344,7 @@
     openLightbox(img.src, img.getAttribute('data-zoom'));
   });
 
-  // 焦点锁在弹层里
+  // 键盘
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (viewerOpen()) { closeViewer(); return; }
@@ -673,11 +475,11 @@
     ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); done(); } catch (err) { /* 留空：复制失败时用户仍能看到文字 */ }
+    try { document.execCommand('copy'); done(); } catch (err) { /* 复制失败时用户仍能看到文字 */ }
     document.body.removeChild(ta);
   }
 
-  /* ---------------- 滚动驱动 ---------------- */
+  /* ---------------- 滚动兜底 ---------------- */
 
   let ticking = false;
   let rafId = 0;
@@ -686,8 +488,6 @@
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (fallbackId) { clearTimeout(fallbackId); fallbackId = 0; }
     try {
-      syncStageToScroll();
-      focusRowByScroll();
       sweep();
     } catch (err) {
       // 任何一次异常都不能让后面所有滚动失去响应
@@ -698,7 +498,6 @@
   function onScroll() {
     if (ticking) return;
     ticking = true;
-    // rAF 之外再加一层定时兜底：标签页被节流、rAF 不触发时也不会卡死
     rafId = requestAnimationFrame(runScrollWork);
     fallbackId = setTimeout(runScrollWork, 180);
   }
@@ -707,19 +506,8 @@
 
   /* ---------------- 启动 ---------------- */
 
-  // 首屏之外的照片，滚动到再加载
-  ['about', 'skills', 'experience'].forEach((k) => { if ('requestIdleCallback' in window) requestIdleCallback(() => preload(k)); else setTimeout(() => preload(k), 1200); });
-
-  syncStageToScroll();
-  focusRowByScroll();
-  narrow.addEventListener('change', focusRowByScroll);
   route();
   setTimeout(sweep, 400);
   setTimeout(sweep, 1200);
-
-  // 焦点回到页面时恢复视频
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) video.pause();
-    else if (currentKey === 'video' && !reduced()) video.play().catch(() => {});
-  });
+  window.__SITE_READY = true;
 })();
